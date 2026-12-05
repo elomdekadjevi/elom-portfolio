@@ -3,7 +3,7 @@
 // ce qui évite aussi le blocage CORS de CounterAPI.
 
 const BASE = "https://api.counterapi.dev/v2";
-const NAME = "portfolio-visits";
+const NAME = "first-counter-6457"; // slug du compteur dans le tableau de bord CounterAPI
 
 const pick = (json) =>
   json?.data?.up_count ?? json?.up_count ?? json?.value ?? json?.count ?? null;
