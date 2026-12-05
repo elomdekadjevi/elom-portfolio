@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { animate, motion, useReducedMotion } from "framer-motion";
 
+// Le nombre vient de /api/visitors (fonction serveur : api/visitors.js sur Vercel,
+// plugin server/vite-visitors.js en local). Le token n'est jamais dans le navigateur.
+const FLAG = "portfolio-visited"; // repère posé dans le navigateur : 1 visiteur = 1 comptage
+// En local, on ne fait que lire le total, pour ne pas ajouter tes tests au vrai compteur.
+// Mets true une fois, le temps de vérifier que le comptage fonctionne.
+const COUNT_IN_DEV = false;
+
 // Taille de la boule
 const SIZE = 140;
 const REST = 0.32;
@@ -58,41 +65,60 @@ export default function VisitorCounter({
   const reduce = useReducedMotion();
 
   const [total, setTotal] = useState(null);
+  const [failure, setFailure] = useState(null); // cause affichée dans la boule en développement
   const [shown, setShown] = useState(0);
   const [open, setOpen] = useState(false);
 
   const timer = useRef(0);
 
-  // Récupération des visiteurs depuis Vercel Analytics
+  // Comptage + lecture du nombre de visiteurs (via /api/visitors)
   useEffect(() => {
     const controller = new AbortController();
 
-    const loadVisitors = async () => {
+    const run = async () => {
       try {
-        const response = await fetch("/api/visitors", {
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          throw new Error(`Erreur API : ${response.status}`);
+        let seen = false;
+        try {
+          seen = localStorage.getItem(FLAG) === "1";
+        } catch {
+          /* stockage indisponible : on compte alors à chaque visite */
         }
 
-        const data = await response.json();
-        const visitors = Number(data.visitors);
+        // un navigateur n'est compté qu'une fois (POST) ; ensuite on lit seulement le total (GET)
+        const count = !seen && (!import.meta.env.DEV || COUNT_IN_DEV);
 
-        if (!Number.isFinite(visitors)) {
+        const response = await fetch("/api/visitors", {
+          method: count ? "POST" : "GET",
+          signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+          throw new Error(data.error ?? `Erreur API ${response.status}`);
+        }
+
+        if (count) {
+          try {
+            localStorage.setItem(FLAG, "1");
+          } catch {
+            /* ignoré */
+          }
+        }
+
+        const value = Number(data.visitors);
+        if (!Number.isFinite(value)) {
           throw new Error("Nombre de visiteurs invalide");
         }
 
-        setTotal(visitors);
+        setTotal(value);
       } catch (error) {
-        if (error.name !== "AbortError") {
-          console.error("Erreur VisitorCounter :", error);
-        }
+        if (error.name === "AbortError") return;
+        console.error("VisitorCounter :", error);
+        setFailure(/COUNTER_/.test(error.message) ? "Clé manquante" : "Erreur");
       }
     };
 
-    loadVisitors();
+    run();
 
     return () => controller.abort();
   }, []);
@@ -138,12 +164,15 @@ export default function VisitorCounter({
     }, 4000);
   };
 
-  // Ne rien afficher si les statistiques ne sont pas disponibles
-  if (total == null) return null;
+  const ready = total != null;
 
-  const digits = String(total).length;
+  // En ligne, rien n'est affiché si le total est indisponible ;
+  // en développement la boule reste visible avec « — » pour repérer le problème
+  if (!ready && !import.meta.env.DEV) return null;
 
-  const fontSize = digits <= 4 ? 34 : digits === 5 ? 28 : 22;
+  const digits = ready ? String(total).length : 1;
+
+  const fontSize = !ready ? 15 : digits <= 4 ? 34 : digits === 5 ? 28 : 22;
 
   const spring = reduce
     ? { duration: 0 }
@@ -157,7 +186,11 @@ export default function VisitorCounter({
   return (
     <motion.div
       role="status"
-      aria-label={`${total.toLocaleString("fr-FR")} visiteurs sur le site`}
+      aria-label={
+        ready
+          ? `${total.toLocaleString("fr-FR")} visiteurs sur le site`
+          : "Nombre de visiteurs indisponible"
+      }
       tabIndex={0}
       initial={reduce ? false : { opacity: 0, scale: 0.6 }}
       animate={{ opacity: 1, scale: 1 }}
@@ -268,13 +301,13 @@ export default function VisitorCounter({
               className="font-extrabold leading-none tracking-tight text-white"
               style={{ fontSize }}
             >
-              {shown.toLocaleString("fr-FR")}
+              {ready ? shown.toLocaleString("fr-FR") : (failure ?? "…")}
             </strong>
 
             <span className="mt-1 flex items-center gap-1.5 text-[11px] text-white/80">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgb(52_211_153)]" />
 
-              {total > 1 ? "visiteurs" : "visiteur"}
+              {ready && total <= 1 ? "visiteur" : "visiteurs"}
             </span>
           </motion.div>
         </motion.div>
