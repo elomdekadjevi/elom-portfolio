@@ -3,7 +3,10 @@ import { animate, motion, useReducedMotion } from "framer-motion";
 
 // Le nombre vient de /api/visitors (fonction serveur : api/visitors.js sur Vercel,
 // plugin server/vite-visitors.js en local). Le token n'est jamais dans le navigateur.
-const FLAG = "portfolio-visited"; // repère posé dans le navigateur : 1 visiteur = 1 comptage
+const FLAG = "portfolio-visited"; // repère posé dans l'onglet : 1 visite = 1 comptage
+// false : chaque entrée sur le site compte une fois (recharger la page ou naviguer dedans ne recompte pas)
+// true  : chaque chargement de page compte, rechargements compris
+const COUNT_EVERY_LOAD = false;
 // En local, on ne fait que lire le total, pour ne pas ajouter tes tests au vrai compteur.
 // Mets true une fois, le temps de vérifier que le comptage fonctionne.
 const COUNT_IN_DEV = false;
@@ -79,13 +82,14 @@ export default function VisitorCounter({
       try {
         let seen = false;
         try {
-          seen = localStorage.getItem(FLAG) === "1";
+          seen = sessionStorage.getItem(FLAG) === "1";
         } catch {
-          /* stockage indisponible : on compte alors à chaque visite */
+          /* stockage indisponible : on compte alors à chaque chargement */
         }
 
-        // un navigateur n'est compté qu'une fois (POST) ; ensuite on lit seulement le total (GET)
-        const count = !seen && (!import.meta.env.DEV || COUNT_IN_DEV);
+        // chaque nouvelle entrée sur le site ajoute 1 (POST) ; le reste de la visite lit seulement le total (GET)
+        const count =
+          (COUNT_EVERY_LOAD || !seen) && (!import.meta.env.DEV || COUNT_IN_DEV);
 
         const response = await fetch("/api/visitors", {
           method: count ? "POST" : "GET",
@@ -99,7 +103,7 @@ export default function VisitorCounter({
 
         if (count) {
           try {
-            localStorage.setItem(FLAG, "1");
+            sessionStorage.setItem(FLAG, "1");
           } catch {
             /* ignoré */
           }
